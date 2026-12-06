@@ -1,6 +1,6 @@
 # `aegis-arc` Threat Model
 
-**Scope:** `aegis-arc` v1 CLI and Rust library (`src/format.rs`, `src/kdf.rs`, `src/stream.rs`, `src/cli.rs`, `src/main.rs`).
+**Scope:** `aegis-arc` v1 CLI and Rust library (`src/format.rs`, `src/kdf.rs`, `src/stream.rs`, `src/cli.rs`, `src/main.rs`), plus the optional native GUI binary (`src/bin/aegis-arc-gui.rs`, built with `--features gui`).
 
 ---
 
@@ -20,6 +20,7 @@
 1. **Trusted Computing Base (TCB):**
    - Local OS kernel, process isolation, and OS CSPRNG (`OsRng`).
    - Compiled `aegis-arc` binary (`#![forbid(unsafe_code)]`) and audited RustCrypto dependencies (`argon2`, `chacha20poly1305`, `zeroize`, `rand_core`).
+   - The optional `aegis-arc-gui` target enforces `#![forbid(unsafe_code)]` and delegates cryptography to the core `aegis_arc` library on a background worker thread. The GUI adds `eframe`/`egui` and `rfd` to the dependency surface. OS windowing, input methods (IME), and clipboard handling fall under the Compromised Host OS non-goal.
 2. **Untrusted Inputs & Media:**
    - Any `.aarc` file supplied to `decrypt`, `verify`, or `inspect` (may be arbitrarily corrupted, truncated, extended, reordered, or crafted for resource exhaustion).
    - Storage and transport layers (cloud object stores, removable drives, network links).
@@ -60,6 +61,7 @@ An adversary is assumed to be capable of:
 | Partial unauthenticated plaintext on disk | `decrypt_file` writes exclusively into `tempfile::NamedTempFile::new_in(output_parent_dir)` and atomically persists (`persist_noclobber` by default, `persist` only with `--force`) **only** after the final chunk authenticates and clean EOF is confirmed. Any failure drops and unlinks the temporary file, leaving zero plaintext bytes at the target path or directory. |
 | Accidental file clobbering | `persist_noclobber` refuses to overwrite existing output files unless `--force` is explicitly provided. |
 | CLI credential leakage | Passphrases are accepted only via no-echo TTY prompt (`rpassword`), `--passphrase-env`, or `--passphrase-file`. A raw `--passphrase <VALUE>` CLI flag is forbidden. Error messages never echo secrets. |
+| GUI passphrase exposure | Passphrase fields are masked by default. The GUI clears input and confirmation buffers with `zeroize::Zeroize` and holds the worker's passphrase in a `zeroize::Zeroizing` buffer. |
 | Lingering secrets in process RAM | Derived keys (`Zeroizing<[u8; 32]>`), passphrase buffers, and reusable plaintext chunk buffers are wrapped in `zeroize::Zeroizing` so memory is zeroed on drop. |
 | Memory safety bugs | `#![forbid(unsafe_code)]` enforced at crate root (`src/lib.rs` and `src/main.rs`) and checked integer arithmetic on all length/index boundaries. |
 
